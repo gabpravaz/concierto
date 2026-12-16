@@ -11,9 +11,14 @@ body {
 .home {
   display: grid;
   min-height: 100vh;
-  min-height: 100dvh;
   place-items: center;
   padding: 1.5rem;
+}
+
+@supports (min-height: 100dvh) {
+  .home {
+    min-height: 100dvh;
+  }
 }
 
 .home-content {
