@@ -10,13 +10,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import {
-  data,
-  Form,
-  redirect,
-  useActionData,
-  useLoaderData,
-} from "react-router";
+import { data, Form, redirect, useActionData, useLoaderData } from "react-router";
 import { ApplicationShell } from "../components/ApplicationShell";
 import {
   disconnectGithub,

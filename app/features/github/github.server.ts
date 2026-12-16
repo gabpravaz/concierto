@@ -10,8 +10,8 @@ import { z } from "zod";
 import {
   type Repository,
   type RepositoryListResponse,
-  repositorySelectionSchema,
   repositorySchema,
+  repositorySelectionSchema,
 } from "./contract";
 
 const sessionCookieName = "concierto_session";
@@ -58,9 +58,7 @@ export class GithubAccessError extends Error {
 function readSecret() {
   const secret = process.env.SESSION_SECRET;
   if (!secret || secret.length < 32) {
-    throw new ConfigurationError(
-      "SESSION_SECRET must be configured with at least 32 characters.",
-    );
+    throw new ConfigurationError("SESSION_SECRET must be configured with at least 32 characters.");
   }
   return createHash("sha256").update(secret).digest();
 }
@@ -78,10 +76,7 @@ function parseCookies(header: string | null) {
 function encryptSession(session: UserSession) {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", readSecret(), iv);
-  const encrypted = Buffer.concat([
-    cipher.update(JSON.stringify(session), "utf8"),
-    cipher.final(),
-  ]);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(session), "utf8"), cipher.final()]);
   return [
     iv.toString("base64url"),
     cipher.getAuthTag().toString("base64url"),
@@ -94,11 +89,7 @@ function decryptSession(value: string | undefined): UserSession {
   try {
     const [iv, authTag, encrypted, ...rest] = value.split(".");
     if (!iv || !authTag || !encrypted || rest.length > 0) return {};
-    const decipher = createDecipheriv(
-      "aes-256-gcm",
-      readSecret(),
-      Buffer.from(iv, "base64url"),
-    );
+    const decipher = createDecipheriv("aes-256-gcm", readSecret(), Buffer.from(iv, "base64url"));
     decipher.setAuthTag(Buffer.from(authTag, "base64url"));
     const decoded = Buffer.concat([
       decipher.update(Buffer.from(encrypted, "base64url")),
@@ -149,8 +140,7 @@ function githubConfiguration(request: Request) {
     callbackUrl,
     authorizeUrl:
       process.env.GITHUB_OAUTH_AUTHORIZE_URL ?? "https://github.com/login/oauth/authorize",
-    tokenUrl:
-      process.env.GITHUB_OAUTH_TOKEN_URL ?? "https://github.com/login/oauth/access_token",
+    tokenUrl: process.env.GITHUB_OAUTH_TOKEN_URL ?? "https://github.com/login/oauth/access_token",
   };
 }
 
@@ -203,6 +193,11 @@ function safeStateEquals(expected: string, actual: string) {
 }
 
 export async function finishGithubAuthorization(request: Request) {
+  try {
+    readSecret();
+  } catch (error) {
+    return configurationResponse(error);
+  }
   const url = new URL(request.url);
   const session = readSession(request);
   const code = url.searchParams.get("code");
@@ -334,7 +329,7 @@ export async function listAuthorizedRepositories(session: UserSession): Promise<
 export function assertSameOrigin(request: Request) {
   const origin = request.headers.get("Origin");
   if (origin && origin !== new URL(request.url).origin) {
-    throw data("The request origin is not allowed.", { status: 403 });
+    throw new Response("The request origin is not allowed.", { status: 403 });
   }
 }
 
@@ -386,13 +381,17 @@ export async function selectRepository(request: Request) {
   assertSameOrigin(request);
   const form = await request.formData();
   const parsed = repositorySelectionSchema.safeParse(Object.fromEntries(form));
-  if (!parsed.success) throw data("Select a repository from the authorized list.", { status: 422 });
+  if (!parsed.success) {
+    throw new Response("Select a repository from the authorized list.", { status: 422 });
+  }
 
   const session = readSession(request);
   const repositories = await listAuthorizedRepositories(session);
   const repository = repositories.find((item) => item.id === parsed.data.repositoryId);
   if (!repository) {
-    throw data("That repository is not available to this GitHub connection.", { status: 403 });
+    throw new Response("That repository is not available to this GitHub connection.", {
+      status: 403,
+    });
   }
 
   return {
@@ -432,7 +431,10 @@ export async function requireSelectedRepository(session: UserSession): Promise<R
   );
   const parsed = githubRepositorySchema.safeParse(await response.json());
   if (!parsed.success || parsed.data.id !== repository.id) {
-    throw new GithubAccessError("access_revoked", "The selected repository is no longer available.");
+    throw new GithubAccessError(
+      "access_revoked",
+      "The selected repository is no longer available.",
+    );
   }
   return repository;
 }

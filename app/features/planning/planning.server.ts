@@ -1,5 +1,7 @@
 import type { ZodIssue } from "zod";
 import {
+  clearSessionCookie,
+  createSessionCookie,
   GithubAccessError,
   readSession,
   requireSelectedRepository,
@@ -22,10 +24,10 @@ const appIntentPattern =
 const nonAppRequestPattern =
   /^(?:what|who|when|where|why|how|explain|tell me|translate|summarize)\b/i;
 
-function jsonResponse(response: PlanningResponse, status: number) {
+function jsonResponse(response: PlanningResponse, status: number, headers: HeadersInit = {}) {
   return Response.json(response, {
     status,
-    headers: { "Cache-Control": "no-store" },
+    headers: { "Cache-Control": "no-store", ...headers },
   });
 }
 
@@ -168,8 +170,9 @@ export async function planFromRequest(request: Request) {
       return jsonResponse(parsed.response, parsed.status);
     }
 
+    const session = readSession(request);
     try {
-      await requireSelectedRepository(readSession(request));
+      await requireSelectedRepository(session);
     } catch (error) {
       if (error instanceof GithubAccessError) {
         const status =
@@ -188,12 +191,19 @@ export async function planFromRequest(request: Request) {
             unavailable: "github_unavailable",
           } as const
         )[error.kind];
+        const cookie =
+          error.kind === "not_connected"
+            ? clearSessionCookie(request)
+            : error.kind === "access_revoked"
+              ? createSessionCookie(request, { ...session, selectedRepository: undefined })
+              : undefined;
         return jsonResponse(
           {
             type: "error",
             error: { kind: "transport", code, message: error.message },
           },
           status,
+          cookie ? { "Set-Cookie": cookie } : {},
         );
       }
       throw error;

@@ -1,4 +1,8 @@
-import { GithubAccessError, loadRepositoryState, selectRepository } from "~/features/github/github.server";
+import {
+  GithubAccessError,
+  loadRepositoryState,
+  selectRepository,
+} from "~/features/github/github.server";
 
 export async function loader({ request }: { request: Request }) {
   try {
