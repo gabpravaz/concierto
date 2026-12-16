@@ -1,18 +1,55 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { action, loader } from "../../routes/api.planning";
+import { createSessionCookie } from "../github/github.server";
 import { planningResponseSchema } from "./contract";
 
 describe("POST /api/planning", () => {
-  it("returns proposed issues for a valid app request", async () => {
-    const response = await action({
-      request: new Request("http://localhost/api/planning", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          idea: "Build a web app that helps neighborhood groups coordinate shared gardens.",
+  beforeEach(() => {
+    vi.stubEnv("SESSION_SECRET", "test-session-secret-that-is-at-least-32-characters");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json({
+          id: 42,
+          name: "concierto",
+          full_name: "gabpravaz/concierto",
+          owner: { login: "gabpravaz" },
+          private: false,
+          default_branch: "main",
         }),
+      ),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  function authenticatedCookie(request: Request) {
+    return createSessionCookie(request, {
+      github: { accessToken: "server-side-token", tokenType: "bearer" },
+      selectedRepository: {
+        id: 42,
+        name: "concierto",
+        fullName: "gabpravaz/concierto",
+        owner: "gabpravaz",
+        private: false,
+        defaultBranch: "main",
+      },
+    }).split(";", 1)[0];
+  }
+
+  it("returns proposed issues for a valid app request", async () => {
+    const request = new Request("http://localhost/api/planning", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        idea: "Build a web app that helps neighborhood groups coordinate shared gardens.",
       }),
     });
+    request.headers.set("Cookie", authenticatedCookie(request));
+    const response = await action({ request });
 
     const payload = planningResponseSchema.parse(await response.json());
 
@@ -84,17 +121,54 @@ describe("POST /api/planning", () => {
     });
   });
 
+  it("requires a GitHub connection before planning", async () => {
+    const response = await action({
+      request: new Request("http://localhost/api/planning", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idea: "Build an application for organizing local concerts." }),
+      }),
+    });
+    const payload = planningResponseSchema.parse(await response.json());
+
+    expect(response.status).toBe(401);
+    expect(payload).toMatchObject({
+      type: "error",
+      error: { kind: "transport", code: "github_not_connected" },
+    });
+  });
+
+  it("clears the selection when GitHub access has been revoked", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+    const request = new Request("http://localhost/api/planning", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idea: "Build an application for organizing local concerts." }),
+    });
+    request.headers.set("Cookie", authenticatedCookie(request));
+
+    const response = await action({ request });
+    const payload = planningResponseSchema.parse(await response.json());
+
+    expect(response.status).toBe(403);
+    expect(response.headers.get("Set-Cookie")).toContain("concierto_session=");
+    expect(payload).toMatchObject({
+      type: "error",
+      error: { kind: "transport", code: "repository_access_revoked" },
+    });
+  });
+
   it("explains non-app requests without proposing issues", async () => {
     const form = new URLSearchParams({
       idea: "Explain the difference between a comet and an asteroid.",
     });
-    const response = await action({
-      request: new Request("http://localhost/api/planning", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: form,
-      }),
+    const request = new Request("http://localhost/api/planning", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form,
     });
+    request.headers.set("Cookie", authenticatedCookie(request));
+    const response = await action({ request });
     const payload = planningResponseSchema.parse(await response.json());
 
     expect(response.status).toBe(200);

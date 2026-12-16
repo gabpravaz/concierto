@@ -54,7 +54,16 @@ const validationErrorSchema = z.object({
 
 const transportErrorSchema = z.object({
   kind: z.literal("transport"),
-  code: z.enum(["invalid_body", "unsupported_content_type", "method_not_allowed", "internal"]),
+  code: z.enum([
+    "invalid_body",
+    "unsupported_content_type",
+    "method_not_allowed",
+    "github_not_connected",
+    "repository_required",
+    "repository_access_revoked",
+    "github_unavailable",
+    "internal",
+  ]),
   message: z.string(),
 });
 

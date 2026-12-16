@@ -1,5 +1,12 @@
 import type { ZodIssue } from "zod";
 import {
+  clearSessionCookie,
+  createSessionCookie,
+  GithubAccessError,
+  readSession,
+  requireSelectedRepository,
+} from "~/features/github/github.server";
+import {
   type PlanningRequest,
   type PlanningResponse,
   type PlanningResult,
@@ -17,10 +24,10 @@ const appIntentPattern =
 const nonAppRequestPattern =
   /^(?:what|who|when|where|why|how|explain|tell me|translate|summarize)\b/i;
 
-function jsonResponse(response: PlanningResponse, status: number) {
+function jsonResponse(response: PlanningResponse, status: number, headers: HeadersInit = {}) {
   return Response.json(response, {
     status,
-    headers: { "Cache-Control": "no-store" },
+    headers: { "Cache-Control": "no-store", ...headers },
   });
 }
 
@@ -163,12 +170,58 @@ export async function planFromRequest(request: Request) {
       return jsonResponse(parsed.response, parsed.status);
     }
 
+    const session = readSession(request);
+    let selectedRepository = session.selectedRepository;
+    try {
+      selectedRepository = await requireSelectedRepository(session);
+    } catch (error) {
+      if (error instanceof GithubAccessError) {
+        const status =
+          error.kind === "not_connected"
+            ? 401
+            : error.kind === "repository_required"
+              ? 409
+              : error.kind === "access_revoked"
+                ? 403
+                : 502;
+        const code = (
+          {
+            not_connected: "github_not_connected",
+            repository_required: "repository_required",
+            access_revoked: "repository_access_revoked",
+            unavailable: "github_unavailable",
+          } as const
+        )[error.kind];
+        const cookie =
+          error.kind === "not_connected"
+            ? clearSessionCookie(request)
+            : error.kind === "access_revoked"
+              ? createSessionCookie(request, { ...session, selectedRepository: undefined })
+              : undefined;
+        return jsonResponse(
+          {
+            type: "error",
+            error: { kind: "transport", code, message: error.message },
+          },
+          status,
+          cookie ? { "Set-Cookie": cookie } : {},
+        );
+      }
+      throw error;
+    }
+
+    const selectedRepositoryCookie =
+      selectedRepository &&
+      JSON.stringify(selectedRepository) !== JSON.stringify(session.selectedRepository)
+        ? createSessionCookie(request, { ...session, selectedRepository })
+        : undefined;
     return jsonResponse(
       {
         type: "success",
         result: createPlanningResult(parsed.data),
       },
       200,
+      selectedRepositoryCookie ? { "Set-Cookie": selectedRepositoryCookie } : {},
     );
   } catch {
     return jsonResponse(
