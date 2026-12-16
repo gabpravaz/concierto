@@ -13,6 +13,8 @@ const OAUTH_COOKIE_MAX_AGE = 10 * 60;
 const SESSION_MAX_AGE = 7 * 24 * 60 * 60;
 const DEFAULT_AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
 const DEFAULT_TOKEN_URL = "https://github.com/login/oauth/access_token";
+const DEFAULT_API_URL = "https://api.github.com";
+const revokedSessions = new Map<string, number>();
 
 const statePayloadSchema = z.object({
   state: z.string().min(32),
@@ -59,6 +61,7 @@ type OAuthConfiguration = {
   sessionSecret: string;
   authorizeUrl: string;
   tokenUrl: string;
+  apiUrl: string;
 };
 
 function readSessionSecret(environment: NodeJS.ProcessEnv): string {
@@ -76,16 +79,24 @@ function readSessionSecret(environment: NodeJS.ProcessEnv): string {
   return secret;
 }
 
-function validUrl(value: string, name: string): string {
+function isLoopbackHostname(hostname: string) {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+}
+
+function validUrl(value: string, name: string, allowLoopbackHttp = false): string {
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    throw new AuthConfigurationError(`${name} must be an absolute HTTP or HTTPS URL.`);
+    throw new AuthConfigurationError(`${name} must be an absolute HTTPS URL.`);
   }
-  if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.hash) {
+  const allowsHttp =
+    allowLoopbackHttp && url.protocol === "http:" && isLoopbackHostname(url.hostname);
+  if ((url.protocol !== "https:" && !allowsHttp) || url.username || url.hash) {
     throw new AuthConfigurationError(
-      `${name} must be an absolute HTTP or HTTPS URL without credentials or fragments.`,
+      `${name} must be an absolute HTTPS URL without credentials or fragments.${
+        allowLoopbackHttp ? " HTTP is allowed only for localhost callbacks." : ""
+      }`,
     );
   }
   return url.toString();
@@ -112,7 +123,7 @@ export function readGitHubOAuthConfiguration(
   return {
     clientId: clientId as string,
     clientSecret: clientSecret as string,
-    callbackUrl: validUrl(callbackUrl as string, "GITHUB_OAUTH_CALLBACK_URL"),
+    callbackUrl: validUrl(callbackUrl as string, "GITHUB_OAUTH_CALLBACK_URL", true),
     sessionSecret: readSessionSecret(environment),
     authorizeUrl: validUrl(
       environment.GITHUB_OAUTH_AUTHORIZE_URL?.trim() || DEFAULT_AUTHORIZE_URL,
@@ -122,6 +133,7 @@ export function readGitHubOAuthConfiguration(
       environment.GITHUB_OAUTH_TOKEN_URL?.trim() || DEFAULT_TOKEN_URL,
       "GITHUB_OAUTH_TOKEN_URL",
     ),
+    apiUrl: validUrl(environment.GITHUB_API_URL?.trim() || DEFAULT_API_URL, "GITHUB_API_URL"),
   };
 }
 
@@ -192,7 +204,7 @@ export function authErrorResponse(error: unknown): Response {
 
 function readSession(request: Request, secret: string): SessionPayload | null {
   const value = parseCookies(request.headers.get("cookie")).get(SESSION_COOKIE);
-  if (!value) return null;
+  if (!value || revokedSessions.has(valueDigest(value))) return null;
 
   try {
     const session = sessionPayloadSchema.parse(decrypt(value, secret));
@@ -200,6 +212,18 @@ function readSession(request: Request, secret: string): SessionPayload | null {
   } catch {
     return null;
   }
+}
+
+function valueDigest(value: string) {
+  return createHash("sha256").update(value).digest("base64url");
+}
+
+function markSessionRevoked(value: string) {
+  const now = Date.now();
+  for (const [digest, expiresAt] of revokedSessions) {
+    if (expiresAt <= now) revokedSessions.delete(digest);
+  }
+  revokedSessions.set(valueDigest(value), now + SESSION_MAX_AGE * 1000);
 }
 
 function safeEqual(left: string, right: string): boolean {
@@ -371,7 +395,10 @@ function requestIsCrossSite(request: Request): boolean {
   return request.headers.get("sec-fetch-site") === "cross-site";
 }
 
-export function disconnectGitHub(request: Request): Response {
+export async function disconnectGitHub(
+  request: Request,
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<Response> {
   if (request.method !== "POST") {
     return oauthError(405, "method_not_allowed", "GitHub disconnection must use POST.");
   }
@@ -379,7 +406,43 @@ export function disconnectGitHub(request: Request): Response {
     return oauthError(403, "cross_site_request", "Cross-site disconnect requests are not allowed.");
   }
 
-  const response = json({ connected: false });
+  const sessionCookie = parseCookies(request.headers.get("cookie")).get(SESSION_COOKIE);
+  if (!sessionCookie) {
+    const response = json({ connected: false });
+    appendCookie(response, expiredCookie(SESSION_COOKIE));
+    appendCookie(response, expiredCookie(OAUTH_COOKIE));
+    return response;
+  }
+
+  let response: Response;
+  try {
+    const config = readGitHubOAuthConfiguration(environment);
+    const session = readSession(request, config.sessionSecret);
+    if (!session) {
+      response = json({ connected: false });
+    } else {
+      markSessionRevoked(sessionCookie);
+      const revokeResponse = await fetch(
+        `${config.apiUrl.replace(/\/$/, "")}/applications/${encodeURIComponent(config.clientId)}/token`,
+        {
+          method: "DELETE",
+          headers: {
+            Accept: "application/vnd.github+json",
+            Authorization: `Basic ${Buffer.from(`${config.clientId}:${config.clientSecret}`).toString("base64")}`,
+            "Content-Type": "application/json",
+            "X-GitHub-Api-Version": "2022-11-28",
+          },
+          body: JSON.stringify({ access_token: session.accessToken }),
+        },
+      );
+      response = revokeResponse.ok
+        ? json({ connected: false })
+        : oauthError(502, "disconnect_failed", "GitHub could not revoke the access token.");
+    }
+  } catch (error) {
+    response = authErrorResponse(error);
+  }
+
   appendCookie(response, expiredCookie(SESSION_COOKIE));
   appendCookie(response, expiredCookie(OAUTH_COOKIE));
   return response;

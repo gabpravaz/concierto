@@ -109,6 +109,30 @@ describe("GitHub OAuth", () => {
       environment,
     );
     await expect(state.json()).resolves.toMatchObject({ connected: true });
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const disconnected = await disconnectGitHub(
+      new Request("https://concierto.example/api/github/disconnect", {
+        method: "POST",
+        headers: {
+          Cookie: sessionCookie,
+          Origin: "https://concierto.example",
+        },
+      }),
+      environment,
+    );
+    expect(disconnected.status).toBe(200);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "https://api.github.com/applications/test-client-id/token",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+    const replay = getGitHubConnection(
+      new Request("https://concierto.example/api/github/connection", {
+        headers: { Cookie: sessionCookie },
+      }),
+      environment,
+    );
+    await expect(replay.json()).resolves.toEqual({ connected: false });
   });
 
   it("does not start without actionable server configuration", () => {
@@ -121,7 +145,7 @@ describe("GitHub OAuth", () => {
   });
 
   it("disconnects server credentials and rejects cross-site requests", async () => {
-    const denied = disconnectGitHub(
+    const denied = await disconnectGitHub(
       new Request("https://concierto.example/api/github/disconnect", {
         method: "POST",
         headers: { Origin: "https://attacker.example" },
@@ -129,7 +153,7 @@ describe("GitHub OAuth", () => {
     );
     expect(denied.status).toBe(403);
 
-    const response = disconnectGitHub(
+    const response = await disconnectGitHub(
       new Request("https://concierto.example/api/github/disconnect", {
         method: "POST",
         headers: { Origin: "https://concierto.example" },
