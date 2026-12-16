@@ -12,34 +12,61 @@ export const planningRequestSchema = z
 
 export type PlanningRequest = z.infer<typeof planningRequestSchema>;
 
-const proposedIssueSchema = z.object({
-  title: z.string(),
-  summary: z.string(),
-  acceptanceCriteria: z.array(z.string()),
-  labels: z.array(z.string()),
-  dependencies: z.array(z.string()),
-});
+const sanitizeText = (value: unknown) =>
+  typeof value === "string"
+    ? value
+        .normalize("NFKC")
+        .replaceAll(/./gu, (character) => {
+          const code = character.charCodeAt(0);
+          return code <= 8 ||
+            code === 11 ||
+            code === 12 ||
+            (code >= 14 && code <= 31) ||
+            code === 127
+            ? " "
+            : character;
+        })
+        .replace(/\s+/g, " ")
+        .trim()
+    : value;
+
+const boundedText = (minimum: number, maximum: number) =>
+  z.preprocess(sanitizeText, z.string().min(minimum).max(maximum));
+
+export const planningIssueLabels = ["planning", "product", "implementation", "quality"] as const;
+
+export const proposedIssueSchema = z
+  .object({
+    title: boundedText(3, 120),
+    summary: boundedText(10, 500),
+    acceptanceCriteria: z.array(boundedText(3, 240)).min(1).max(8),
+    labels: z.array(z.enum(planningIssueLabels)).max(4),
+    dependencies: z.array(boundedText(1, 120)).max(8),
+  })
+  .strict();
 
 export type ProposedIssue = z.infer<typeof proposedIssueSchema>;
 
-const planningResultSchema = z.discriminatedUnion("isAppRequest", [
-  z.object({
-    isAppRequest: z.literal(true),
-    reason: z.string(),
-    summary: z.string(),
-    issues: z.array(proposedIssueSchema).min(1),
-  }),
-  z.object({
-    isAppRequest: z.literal(false),
-    reason: z.string(),
-    summary: z.string(),
-    issues: z.array(proposedIssueSchema).length(0),
-  }),
+export const planningResultSchema = z.discriminatedUnion("isAppRequest", [
+  z
+    .object({
+      isAppRequest: z.literal(true),
+      reason: boundedText(3, 300),
+      summary: boundedText(3, 600),
+      issues: z.array(proposedIssueSchema).min(1).max(8),
+    })
+    .strict(),
+  z
+    .object({
+      isAppRequest: z.literal(false),
+      reason: boundedText(3, 300),
+      summary: boundedText(3, 600),
+      issues: z.array(proposedIssueSchema).length(0),
+    })
+    .strict(),
 ]);
 
 export type PlanningResult = z.infer<typeof planningResultSchema>;
-
-export const planningIssueLabels = ["planning", "product", "implementation", "quality"] as const;
 
 const validationErrorSchema = z.object({
   kind: z.literal("validation"),
@@ -58,8 +85,24 @@ const transportErrorSchema = z.object({
   message: z.string(),
 });
 
+const plannerErrorSchema = z.object({
+  kind: z.literal("planner"),
+  code: z.enum([
+    "authentication",
+    "authorization",
+    "model",
+    "policy",
+    "quota",
+    "timeout",
+    "invalid_output",
+    "output_too_large",
+  ]),
+  message: z.string(),
+});
+
 export type PlanningValidationError = z.infer<typeof validationErrorSchema>;
 export type PlanningTransportError = z.infer<typeof transportErrorSchema>;
+export type PlanningPlannerError = z.infer<typeof plannerErrorSchema>;
 
 export const planningResponseSchema = z.discriminatedUnion("type", [
   z.object({
@@ -69,7 +112,11 @@ export const planningResponseSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("error"),
-    error: z.discriminatedUnion("kind", [validationErrorSchema, transportErrorSchema]),
+    error: z.discriminatedUnion("kind", [
+      validationErrorSchema,
+      transportErrorSchema,
+      plannerErrorSchema,
+    ]),
   }),
   z.object({
     type: z.literal("success"),

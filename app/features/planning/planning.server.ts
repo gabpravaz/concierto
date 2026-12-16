@@ -1,21 +1,17 @@
 import type { ZodIssue } from "zod";
 import {
+  type PlanningPlannerError,
   type PlanningRequest,
   type PlanningResponse,
-  type PlanningResult,
   type PlanningTransportError,
   type PlanningValidationError,
-  planningIssueLabels,
   planningRequestSchema,
 } from "./contract";
+import { createCopilotPlanner, PlanningFailure } from "./copilot-planner.server";
+import { resolvePlanningContext } from "./planning-context.server";
 
 export type ParsedPlanningRequest =
   { ok: true; data: PlanningRequest } | { ok: false; response: PlanningResponse; status: number };
-
-const appIntentPattern =
-  /\b(?:app|application|web ?site|web app|mobile app|dashboard|platform|product)\b/i;
-const nonAppRequestPattern =
-  /^(?:what|who|when|where|why|how|explain|tell me|translate|summarize)\b/i;
 
 function jsonResponse(response: PlanningResponse, status: number) {
   return Response.json(response, {
@@ -96,91 +92,68 @@ export async function parsePlanningRequest(request: Request): Promise<ParsedPlan
   return { ok: true, data: parsed.data };
 }
 
-export function createPlanningResult({ idea }: PlanningRequest): PlanningResult {
-  const isAppRequest = appIntentPattern.test(idea) && !nonAppRequestPattern.test(idea);
-
-  if (!isAppRequest) {
-    const reason =
-      "The text does not describe an application to build; it reads as a question, reference, or other non-product request.";
-    return {
-      isAppRequest: false,
-      reason,
-      summary: `${reason} No GitHub issues were proposed.`,
-      issues: [],
-    };
-  }
-
-  const summary = `Plan the proposed application: ${idea}`;
-  const scopeTitle = "Define the product scope and user journey";
-  const workflowTitle = "Implement the core application workflow";
-
-  return {
-    isAppRequest: true,
-    reason: "The request explicitly describes building an application or product.",
-    summary,
-    issues: [
-      {
-        title: scopeTitle,
-        summary: `Turn "${idea}" into a prioritized scope with primary users, workflows, and constraints.`,
-        acceptanceCriteria: [
-          "The primary user and problem are documented.",
-          "The smallest valuable end-to-end workflow is defined.",
-          "Out-of-scope items and product assumptions are recorded.",
-        ],
-        labels: [planningIssueLabels[0], planningIssueLabels[1]],
-        dependencies: [],
-      },
-      {
-        title: workflowTitle,
-        summary: "Build the smallest end-to-end version of the planned product workflow.",
-        acceptanceCriteria: [
-          "A user can complete the primary workflow end to end.",
-          "Loading, empty, and error states are represented.",
-          "Implementation behavior matches the agreed product scope.",
-        ],
-        labels: [planningIssueLabels[0], planningIssueLabels[2]],
-        dependencies: [scopeTitle],
-      },
-      {
-        title: "Add acceptance coverage and release safeguards",
-        summary: "Verify the core workflow and define checks that prevent regressions.",
-        acceptanceCriteria: [
-          "Automated tests cover the primary success path and key failure paths.",
-          "All acceptance criteria from the implementation issue are verified.",
-          "A repeatable release verification procedure is documented.",
-        ],
-        labels: [planningIssueLabels[0], planningIssueLabels[3]],
-        dependencies: [workflowTitle],
-      },
-    ],
-  };
+export async function planFromRequest(request: Request) {
+  return createPlanningHandler()(request);
 }
 
-export async function planFromRequest(request: Request) {
-  try {
-    const parsed = await parsePlanningRequest(request);
-    if (!parsed.ok) {
-      return jsonResponse(parsed.response, parsed.status);
-    }
+export function createPlanningHandler({
+  resolveContext = resolvePlanningContext,
+  plan = createCopilotPlanner(),
+}: {
+  resolveContext?: typeof resolvePlanningContext;
+  plan?: ReturnType<typeof createCopilotPlanner>;
+} = {}) {
+  return async (request: Request) => {
+    try {
+      const parsed = await parsePlanningRequest(request);
+      if (!parsed.ok) {
+        return jsonResponse(parsed.response, parsed.status);
+      }
 
-    return jsonResponse(
-      {
-        type: "success",
-        result: createPlanningResult(parsed.data),
-      },
-      200,
-    );
-  } catch {
-    return jsonResponse(
-      {
-        type: "error",
-        error: {
-          kind: "transport",
-          code: "internal",
-          message: "The planning request could not be completed.",
+      const context = await resolveContext(request);
+      return jsonResponse(
+        {
+          type: "success",
+          result: await plan(parsed.data, context),
         },
-      },
-      500,
-    );
-  }
+        200,
+      );
+    } catch (error) {
+      if (error instanceof PlanningFailure) {
+        const statusByCode: Record<PlanningPlannerError["code"], number> = {
+          authentication: 401,
+          authorization: 403,
+          model: 502,
+          policy: 403,
+          quota: 429,
+          timeout: 504,
+          invalid_output: 502,
+          output_too_large: 502,
+        };
+        return jsonResponse(
+          {
+            type: "error",
+            error: {
+              kind: "planner",
+              code: error.code,
+              message: error.message,
+            },
+          },
+          statusByCode[error.code],
+        );
+      }
+
+      return jsonResponse(
+        {
+          type: "error",
+          error: {
+            kind: "transport",
+            code: "internal",
+            message: "The planning request could not be completed.",
+          },
+        },
+        500,
+      );
+    }
+  };
 }
