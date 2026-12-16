@@ -249,7 +249,11 @@ export async function completeGitHubOAuth(
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
-    const response = oauthError(405, "method_not_allowed", "The GitHub OAuth callback must use GET.");
+    const response = oauthError(
+      405,
+      "method_not_allowed",
+      "The GitHub OAuth callback must use GET.",
+    );
     return appendCookie(response, expiredCookie(OAUTH_COOKIE));
   }
 

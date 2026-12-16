@@ -14,9 +14,7 @@ const environment = {
 } satisfies NodeJS.ProcessEnv;
 
 function setCookie(response: Response, name: string): string {
-  const value = response.headers
-    .getSetCookie()
-    .find((header) => header.startsWith(`${name}=`));
+  const value = response.headers.getSetCookie().find((header) => header.startsWith(`${name}=`));
   if (!value) throw new Error(`Missing ${name} cookie.`);
   return value.split(";", 1)[0];
 }
