@@ -41,14 +41,20 @@ export class PlanningFailure extends Error {
 function failureFromUnknown(error: unknown): PlanningFailure {
   if (error instanceof PlanningFailure) return error;
 
-  const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
+  const details =
+    typeof error === "object" && error !== null
+      ? (["name", "message", "code", "status", "statusCode", "reason"] as const)
+          .map((key) => String((error as Record<string, unknown>)[key] ?? ""))
+          .join(" ")
+      : String(error);
+  const text = `${error instanceof Error ? error.name : ""} ${details}`;
   if (/timeout|timed out|deadline exceeded/i.test(text)) {
     return new PlanningFailure("timeout", "The Copilot planning session timed out.");
   }
-  if (/quota|rate.?limit|too many requests|\b429\b/i.test(text)) {
+  if (/quota|rate.?limit|too many requests|rate_limited|\b429\b/i.test(text)) {
     return new PlanningFailure("quota", "The Copilot quota or rate limit was exhausted.");
   }
-  if (/policy|content.?exclu|dlp|forbidden|\b403\b/i.test(text)) {
+  if (/policy|content.?exclu|dlp|forbidden|policy_blocked|\b403\b/i.test(text)) {
     return new PlanningFailure("policy", "Copilot policy blocked this planning run.");
   }
   if (/unauthori[sz]ed|authenticat|invalid token|\b401\b/i.test(text)) {

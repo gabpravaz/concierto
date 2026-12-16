@@ -41,18 +41,30 @@ export const resolvePlanningContext: PlanningContextResolver = async (request) =
   }
 
   const [owner, repository] = parsedHeader.data.split("/", 2);
-  const response = await fetch(
-    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}`,
-    {
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: ["Bearer", githubToken].join(" "),
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "concierto-planning",
+  let response: Response;
+  try {
+    response = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}`,
+      {
+        headers: {
+          Accept: "application/vnd.github+json",
+          Authorization: ["Bearer", githubToken].join(" "),
+          "X-GitHub-Api-Version": "2022-11-28",
+          "User-Agent": "concierto-planning",
+        },
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
       },
-      signal: AbortSignal.timeout(10_000),
-    },
-  );
+    );
+  } catch (error) {
+    if (error instanceof Error && /timeout|aborted/i.test(`${error.name} ${error.message}`)) {
+      throw new PlanningFailure("timeout", "Repository access verification timed out.");
+    }
+    throw new PlanningFailure(
+      "authorization",
+      "The selected repository could not be verified for the connected user.",
+    );
+  }
 
   if (response.status === 401) {
     throw new PlanningFailure(
