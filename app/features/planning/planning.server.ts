@@ -1,5 +1,10 @@
 import type { ZodIssue } from "zod";
 import {
+  GithubAccessError,
+  readSession,
+  requireSelectedRepository,
+} from "~/features/github/github.server";
+import {
   type PlanningRequest,
   type PlanningResponse,
   type PlanningResult,
@@ -161,6 +166,37 @@ export async function planFromRequest(request: Request) {
     const parsed = await parsePlanningRequest(request);
     if (!parsed.ok) {
       return jsonResponse(parsed.response, parsed.status);
+    }
+
+    try {
+      await requireSelectedRepository(readSession(request));
+    } catch (error) {
+      if (error instanceof GithubAccessError) {
+        const status =
+          error.kind === "not_connected"
+            ? 401
+            : error.kind === "repository_required"
+              ? 409
+              : error.kind === "access_revoked"
+                ? 403
+                : 502;
+        const code = (
+          {
+            not_connected: "github_not_connected",
+            repository_required: "repository_required",
+            access_revoked: "repository_access_revoked",
+            unavailable: "github_unavailable",
+          } as const
+        )[error.kind];
+        return jsonResponse(
+          {
+            type: "error",
+            error: { kind: "transport", code, message: error.message },
+          },
+          status,
+        );
+      }
+      throw error;
     }
 
     return jsonResponse(
