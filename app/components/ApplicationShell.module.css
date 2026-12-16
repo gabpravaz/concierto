@@ -1,0 +1,46 @@
+.header {
+  border-bottom: 1px solid rgb(63 68 58 / 12%);
+  background: rgb(243 243 239 / 92%);
+  backdrop-filter: blur(14px);
+}
+
+.brand {
+  color: var(--ink);
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  text-decoration: none;
+}
+
+.brand span {
+  color: var(--accent);
+}
+
+.brand:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--accent);
+  outline-offset: 5px;
+}
+
+.badge {
+  min-height: 32px;
+  padding-inline: 12px;
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.main {
+  min-height: calc(100dvh - 76px);
+}
+
+:global([data-mantine-color-scheme="dark"]) .header {
+  border-bottom-color: rgb(225 228 218 / 10%);
+  background: rgb(25 27 23 / 88%);
+}
+
+@media (max-width: 25em) {
+  .badge {
+    display: none;
+  }
+}
