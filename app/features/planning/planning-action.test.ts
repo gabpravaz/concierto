@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { loader } from "../../routes/api.planning";
 import { planningResponseSchema } from "./contract";
 import {
@@ -9,6 +9,7 @@ import {
   planningSessionOptions,
 } from "./copilot-planner.server";
 import { createPlanningHandler } from "./planning.server";
+import { resolvePlanningContext } from "./planning-context.server";
 
 const context: AuthorizedPlanningContext = {
   githubToken: "user-token",
@@ -18,6 +19,11 @@ const context: AuthorizedPlanningContext = {
     defaultBranch: "main",
   },
 };
+const authorizationHeader = ["Bearer", context.githubToken].join(" ");
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const appResult = {
   isAppRequest: true as const,
@@ -191,6 +197,58 @@ describe("Copilot planning adapter", () => {
     expect(options.github).toMatchObject({
       token: "user-token",
       telemetryEnabled: false,
+    });
+  });
+
+  describe("authorized planning context", () => {
+    it("requires a per-user credential and a selected repository", async () => {
+      await expect(
+        resolvePlanningContext(
+          new Request("http://localhost/api/planning", {
+            method: "POST",
+          }),
+        ),
+      ).rejects.toMatchObject({ code: "authentication" });
+
+      await expect(
+        resolvePlanningContext(
+          new Request("http://localhost/api/planning", {
+            method: "POST",
+            headers: { Authorization: authorizationHeader },
+          }),
+        ),
+      ).rejects.toMatchObject({ code: "authorization" });
+    });
+
+    it("revalidates the selected repository with the user's credential", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        Response.json({
+          owner: { login: "gabpravaz" },
+          name: "concierto",
+          default_branch: "main",
+        }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const resolved = await resolvePlanningContext(
+        new Request("http://localhost/api/planning", {
+          method: "POST",
+          headers: {
+            Authorization: authorizationHeader,
+            "X-Concierto-Repository": "gabpravaz/concierto",
+          },
+        }),
+      );
+
+      expect(resolved).toEqual(context);
+      expect(fetchMock).toHaveBeenCalledWith(
+        "https://api.github.com/repos/gabpravaz/concierto",
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: authorizationHeader,
+          }),
+        }),
+      );
     });
   });
 
