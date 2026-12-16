@@ -1,4 +1,14 @@
-import { ColorSchemeScript, MantineProvider } from "@mantine/core";
+import {
+  Box,
+  Code,
+  ColorSchemeScript,
+  Container,
+  MantineProvider,
+  Paper,
+  Stack,
+  Text,
+  Title,
+} from "@mantine/core";
 import "@mantine/core/styles.css";
 import {
   isRouteErrorResponse,
@@ -10,6 +20,7 @@ import {
 } from "react-router";
 
 import type { Route } from "./+types/root";
+import { theme } from "./theme/theme";
 import "./app.css";
 
 export function Layout({ children }: { children: React.ReactNode }) {
@@ -17,13 +28,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
     <html lang="en">
       <head>
         <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <ColorSchemeScript />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <ColorSchemeScript defaultColorScheme="auto" />
         <Meta />
         <Links />
       </head>
       <body>
-        <MantineProvider defaultColorScheme="auto">
+        <MantineProvider theme={theme} defaultColorScheme="auto">
           {children}
           <ScrollRestoration />
           <Scripts />
@@ -52,14 +63,27 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   }
 
   return (
-    <main className="pt-16 p-4 container mx-auto">
-      <h1>{message}</h1>
-      <p>{details}</p>
-      {stack && (
-        <pre className="w-full p-4 overflow-x-auto">
-          <code>{stack}</code>
-        </pre>
-      )}
-    </main>
+    <Box component="main" className="error-page">
+      <Container size="sm">
+        <Paper component="section" className="error-card" withBorder p={{ base: "lg", sm: "xl" }}>
+          <Stack gap="lg">
+            <Box>
+              <Text className="eyebrow">concierto</Text>
+              <Title order={1} mt="xs">
+                {message}
+              </Title>
+              <Text c="dimmed" mt="sm">
+                {details}
+              </Text>
+            </Box>
+            {stack && (
+              <Code block className="error-stack">
+                {stack}
+              </Code>
+            )}
+          </Stack>
+        </Paper>
+      </Container>
+    </Box>
   );
 }
