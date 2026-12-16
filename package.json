@@ -16,6 +16,7 @@
   "dependencies": {
     "@mantine/core": "^9.9.1",
     "@mantine/hooks": "^9.9.1",
+    "@microsoft/copilot-sdk": "^2.0.15",
     "@react-router/node": "^8.5.4",
     "@react-router/serve": "^8.5.4",
     "isbot": "^5.1.36",
