@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+html,
+body {
+  min-height: 100%;
+  background: #f8f8f6;
+  color: #20211f;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+.home {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 1.5rem;
+}
+
+.home-content {
+  width: min(100%, 30rem);
+}
+
+.home h1 {
+  margin: 0 0 1.75rem;
+  font-size: clamp(2.75rem, 8vw, 4rem);
+  font-weight: 600;
+  letter-spacing: -0.06em;
+}
+
+.home input {
+  width: 100%;
+  border: 1px solid #d5d6d1;
+  border-radius: 0.75rem;
+  background: #fff;
+  padding: 1rem 1.125rem;
+  color: inherit;
+  font: inherit;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 4%);
+}
+
+.home input::placeholder {
+  color: #777a72;
+}
+
+.home input:focus-visible {
+  outline: 2px solid #52594b;
+  outline-offset: 3px;
+}
