@@ -2,6 +2,7 @@ import {
   createCipheriv,
   createDecipheriv,
   createHash,
+  hkdfSync,
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
@@ -138,7 +139,15 @@ export function readGitHubOAuthConfiguration(
 }
 
 function encryptionKey(secret: string) {
-  return createHash("sha256").update(secret).digest();
+  return Buffer.from(
+    hkdfSync(
+      "sha256",
+      Buffer.from(secret),
+      Buffer.from("concierto-oauth-cookie-v1"),
+      Buffer.from("aes-256-gcm"),
+      32,
+    ),
+  );
 }
 
 function encrypt(payload: unknown, secret: string): string {
@@ -415,13 +424,14 @@ export async function disconnectGitHub(
   }
 
   let response: Response;
+  let clearSession = false;
   try {
     const config = readGitHubOAuthConfiguration(environment);
     const session = readSession(request, config.sessionSecret);
     if (!session) {
       response = json({ connected: false });
+      clearSession = true;
     } else {
-      markSessionRevoked(sessionCookie);
       const revokeResponse = await fetch(
         `${config.apiUrl.replace(/\/$/, "")}/applications/${encodeURIComponent(config.clientId)}/token`,
         {
@@ -435,15 +445,23 @@ export async function disconnectGitHub(
           body: JSON.stringify({ access_token: session.accessToken }),
         },
       );
-      response = revokeResponse.ok
-        ? json({ connected: false })
-        : oauthError(502, "disconnect_failed", "GitHub could not revoke the access token.");
+      if (revokeResponse.ok) {
+        markSessionRevoked(sessionCookie);
+        clearSession = true;
+        response = json({ connected: false });
+      } else {
+        response = oauthError(
+          502,
+          "disconnect_failed",
+          "GitHub could not revoke the access token. The session remains connected so you can retry.",
+        );
+      }
     }
   } catch (error) {
     response = authErrorResponse(error);
   }
 
-  appendCookie(response, expiredCookie(SESSION_COOKIE));
+  if (clearSession) appendCookie(response, expiredCookie(SESSION_COOKIE));
   appendCookie(response, expiredCookie(OAUTH_COOKIE));
   return response;
 }

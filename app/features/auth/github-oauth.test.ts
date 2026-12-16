@@ -167,4 +167,40 @@ describe("GitHub OAuth", () => {
     );
     await expect(response.json()).resolves.toEqual({ connected: false });
   });
+
+  it("retains the session when GitHub revocation fails so disconnect can be retried", async () => {
+    const start = startGitHubOAuth(
+      new Request("https://concierto.example/api/github/connect"),
+      environment,
+    );
+    const location = new URL(start.headers.get("location") || "");
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ access_token: "retryable-token" }))
+        .mockResolvedValueOnce(new Response(null, { status: 502 })),
+    );
+    const callback = await completeGitHubOAuth(
+      new Request(
+        `https://concierto.example/api/github/callback?code=code-123&state=${location.searchParams.get("state")}`,
+        { headers: { Cookie: setCookie(start, "__Host-concierto-oauth") } },
+      ),
+      environment,
+    );
+
+    const response = await disconnectGitHub(
+      new Request("https://concierto.example/api/github/disconnect", {
+        method: "POST",
+        headers: {
+          Cookie: setCookie(callback, "__Host-concierto-session"),
+          Origin: "https://concierto.example",
+        },
+      }),
+      environment,
+    );
+
+    expect(response.status).toBe(502);
+    expect(response.headers.get("set-cookie")).not.toContain("__Host-concierto-session=");
+  });
 });
