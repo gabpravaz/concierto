@@ -1,53 +1,83 @@
-@import "tailwindcss";
+:root {
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --page-background: #f3f3ef;
+  --paper: #fbfbf8;
+  --ink: #20231d;
+  --muted: #6b7065;
+  --line: #dcddd5;
+  --accent: #5d674f;
+  --hero-glow: rgb(255 255 255 / 88%);
+  --input-border: #cfd1c8;
+  --input-hover: #aeb1a5;
+  --placeholder: #666c60;
+  --subtle: #666c60;
+  --separator: #b5b8af;
+}
+
+* {
+  box-sizing: border-box;
+}
 
 html,
 body {
+  min-width: 320px;
   min-height: 100%;
-  background: #f8f8f6;
-  color: #20211f;
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  margin: 0;
+  background: var(--page-background);
+  color: var(--ink);
 }
 
-.home {
-  display: grid;
-  min-height: 100vh;
-  place-items: center;
-  padding: 1.5rem;
+body {
+  min-height: 100dvh;
 }
 
-@supports (min-height: 100dvh) {
-  .home {
-    min-height: 100dvh;
-  }
-}
-
-.home-content {
-  width: min(100%, 30rem);
-}
-
-.home h1 {
-  margin: 0 0 1.75rem;
-  font-size: clamp(2.75rem, 8vw, 4rem);
-  font-weight: 600;
-  letter-spacing: -0.06em;
-}
-
-.home input {
-  width: 100%;
-  border: 1px solid #d5d6d1;
-  border-radius: 0.75rem;
-  background: #fff;
-  padding: 1rem 1.125rem;
+a {
   color: inherit;
-  font: inherit;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 4%);
 }
 
-.home input::placeholder {
-  color: #777a72;
+.eyebrow {
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 
-.home input:focus-visible {
-  outline: 2px solid #52594b;
-  outline-offset: 3px;
+.error-page {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 24px;
+}
+
+.error-card {
+  max-width: 700px;
+  background: var(--paper);
+  box-shadow: 0 18px 60px rgb(38 42 33 / 8%);
+}
+
+.error-stack {
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+[data-mantine-color-scheme="dark"] {
+  --page-background: #191b17;
+  --paper: #22251f;
+  --ink: #f1f2ed;
+  --muted: #b0b5a8;
+  --line: #3a3e35;
+  --accent: #aebd95;
+  --hero-glow: rgb(45 50 39 / 82%);
+  --input-border: #4a5043;
+  --input-hover: #68705f;
+  --placeholder: #92998a;
+  --subtle: #949b8e;
+  --separator: #565d50;
+}
+
+[data-mantine-color-scheme="dark"] .error-card {
+  box-shadow: 0 18px 60px rgb(0 0 0 / 24%);
 }
