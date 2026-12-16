@@ -88,6 +88,7 @@ export default function Home() {
                 <Title id="github-title" order={2} size="h4">
                   GitHub repository
                 </Title>
+                {connected && message && <Alert color="yellow">{message}</Alert>}
                 {!connected ? (
                   <>
                     <Text>{message ?? "Connect GitHub to choose an authorized repository."}</Text>

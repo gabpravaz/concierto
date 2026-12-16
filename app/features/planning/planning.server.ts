@@ -171,8 +171,9 @@ export async function planFromRequest(request: Request) {
     }
 
     const session = readSession(request);
+    let selectedRepository = session.selectedRepository;
     try {
-      await requireSelectedRepository(session);
+      selectedRepository = await requireSelectedRepository(session);
     } catch (error) {
       if (error instanceof GithubAccessError) {
         const status =
@@ -209,12 +210,18 @@ export async function planFromRequest(request: Request) {
       throw error;
     }
 
+    const selectedRepositoryCookie =
+      selectedRepository &&
+      JSON.stringify(selectedRepository) !== JSON.stringify(session.selectedRepository)
+        ? createSessionCookie(request, { ...session, selectedRepository })
+        : undefined;
     return jsonResponse(
       {
         type: "success",
         result: createPlanningResult(parsed.data),
       },
       200,
+      selectedRepositoryCookie ? { "Set-Cookie": selectedRepositoryCookie } : {},
     );
   } catch {
     return jsonResponse(

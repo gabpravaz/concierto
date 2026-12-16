@@ -4,6 +4,7 @@ import {
   finishGithubAuthorization,
   listAuthorizedRepositories,
   readSession,
+  requireSelectedRepository,
   selectRepository,
   startGithubAuthorization,
   type UserSession,
@@ -98,6 +99,57 @@ describe("GitHub repository authorization", () => {
       id: 42,
       fullName: "gabpravaz/concierto",
     });
+  });
+
+  it("returns current repository metadata after a transfer or rename", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json({
+          ...repository,
+          name: "renamed",
+          full_name: "new-owner/renamed",
+          owner: { login: "new-owner" },
+        }),
+      ),
+    );
+
+    const current = await requireSelectedRepository({
+      github: { accessToken: "token", tokenType: "bearer" },
+      selectedRepository: {
+        id: 42,
+        name: "concierto",
+        fullName: "gabpravaz/concierto",
+        owner: "gabpravaz",
+        private: false,
+        defaultBranch: "main",
+      },
+    });
+
+    expect(current).toMatchObject({
+      id: 42,
+      owner: "new-owner",
+      name: "renamed",
+      fullName: "new-owner/renamed",
+    });
+  });
+
+  it("preserves the session on a temporary GitHub forbidden response", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 403 })));
+
+    await expect(
+      requireSelectedRepository({
+        github: { accessToken: "token", tokenType: "bearer" },
+        selectedRepository: {
+          id: 42,
+          name: "concierto",
+          fullName: "gabpravaz/concierto",
+          owner: "gabpravaz",
+          private: false,
+          defaultBranch: "main",
+        },
+      }),
+    ).rejects.toMatchObject({ kind: "unavailable" });
   });
 
   it("treats a forged session cookie as disconnected", async () => {

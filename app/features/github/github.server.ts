@@ -44,6 +44,17 @@ const githubRepositorySchema = z.object({
   default_branch: z.string(),
 });
 
+function toRepository(repository: z.infer<typeof githubRepositorySchema>): Repository {
+  return {
+    id: repository.id,
+    name: repository.name,
+    fullName: repository.full_name,
+    owner: repository.owner.login,
+    private: repository.private,
+    defaultBranch: repository.default_branch,
+  };
+}
+
 class ConfigurationError extends Error {}
 
 export class GithubAccessError extends Error {
@@ -284,7 +295,7 @@ async function githubRequest(accessToken: string, tokenType: string, path: strin
   if (response.status === 401) {
     throw new GithubAccessError("not_connected", "The GitHub connection is no longer valid.");
   }
-  if (response.status === 403 || response.status === 404) {
+  if (response.status === 404) {
     throw new GithubAccessError("access_revoked", "Repository access is no longer available.");
   }
   if (!response.ok) {
@@ -309,16 +320,7 @@ export async function listAuthorizedRepositories(session: UserSession): Promise<
     if (!parsed.success) {
       throw new GithubAccessError("unavailable", "GitHub returned an unexpected response.");
     }
-    repositories.push(
-      ...parsed.data.map((repository) => ({
-        id: repository.id,
-        name: repository.name,
-        fullName: repository.full_name,
-        owner: repository.owner.login,
-        private: repository.private,
-        defaultBranch: repository.default_branch,
-      })),
-    );
+    repositories.push(...parsed.data.map(toRepository));
     if (parsed.data.length < 100) return repositories;
     if (page >= 1000) {
       throw new GithubAccessError("unavailable", "GitHub returned too many repository pages.");
@@ -363,7 +365,16 @@ export async function loadRepositoryState(request: Request): Promise<{
         }),
       };
     }
-    return { connected: true, data: { repositories, selectedRepository } };
+    const selectionChanged =
+      selectedRepository &&
+      JSON.stringify(selectedRepository) !== JSON.stringify(session.selectedRepository);
+    return {
+      connected: true,
+      data: { repositories, selectedRepository },
+      sessionCookie: selectionChanged
+        ? createSessionCookie(request, { ...session, selectedRepository })
+        : undefined,
+    };
   } catch (error) {
     if (error instanceof GithubAccessError && error.kind !== "unavailable") {
       return {
@@ -436,5 +447,5 @@ export async function requireSelectedRepository(session: UserSession): Promise<R
       "The selected repository is no longer available.",
     );
   }
-  return repository;
+  return toRepository(parsed.data);
 }
